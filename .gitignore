@@ -1,0 +1,12 @@
+# montagem do .exe (o zip vai aos colegas, não ao git)
+impressora_prestacao/dist/
+# módulo gerado na montagem com o banco padrão (credenciais)
+impressora_padrao_banco.py
+# segredos e configuração local
+.env
+config.json
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

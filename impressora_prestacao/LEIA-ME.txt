@@ -1,0 +1,87 @@
+IMPRESSORA DE PRESTAÇÕES - Garrastazu Advogados
+===============================================
+
+O programa imprime sozinho as prestações de contas anexadas no eGarra.
+Não precisa instalar nada: ele usa o Microsoft Edge que já está no computador. A prestação em
+Word é convertida em PDF pelo próprio programa e, se isso falhar, pelo Microsoft Word do computador.
+
+
+COMO COMEÇAR
+------------
+1. Copie a pasta "ImpressoraPrestacoes" para um lugar fixo do computador
+   (por exemplo, Documentos). Não rode o programa de dentro do .zip.
+2. Abra "ImpressoraPrestacoes.exe".
+   Se o Windows mostrar "O Windows protegeu o computador", clique em
+   "Mais informações" e depois em "Executar assim mesmo".
+3. Clique em "Entrar no eGarra" (no alto da janela) e faça o login na janela
+   que abrir. O programa guarda a sessão.
+4. Na aba CONFIGURAÇÕES:
+   - escolha a impressora;
+   - marque "Abrir o programa junto com o Windows";
+   - clique em SALVAR.
+   Os dados do banco já vêm preenchidos. O e-mail e a senha do eGarra são
+   opcionais: preenchidos, o programa entra sozinho quando a sessão expira.
+   Use "Testar banco", "Testar eGarra" e "Imprimir página de teste" para conferir.
+5. Clique em ATIVAR (botão no alto da janela).
+
+
+NO DIA A DIA
+------------
+- Com o programa ATIVO, ele verifica a cada minuto e imprime o que for novo.
+- Fechar a janela NÃO desliga o programa: ele continua no ícone perto do relógio
+  (ícone de impressora: verde = ativo, cinza = pausado).
+- Para parar de imprimir: clique em PAUSAR.
+- Para fechar de vez: botão direito no ícone perto do relógio > Sair.
+- Se aparecer "a sessão do eGarra expirou", clique de novo em "Entrar no eGarra".
+
+
+RESUMO POR E-MAIL (opcional)
+----------------------------
+Na aba E-MAIL:
+- ponha para quem vai o resumo (um ou mais e-mails, separados por vírgula);
+- marque "Enviar sozinho todo dia útil" e escolha o horário, se quiser;
+- em "Enviar pelo", deixe "Novo Outlook / Outlook na web" (quem usa o
+  Outlook clássico pode escolher a outra opção);
+- clique em SALVAR. "Ver prévia" mostra o e-mail; "Enviar agora" envia na hora.
+O e-mail sai da sua própria conta, sem senha. Se o envio disser que o Outlook
+pediu login, clique em "Entrar no Outlook" e entre uma vez.
+
+
+AVISO DAS PRESTAÇÕES A PAGAR (opcional)
+---------------------------------------
+A tabela dos repasses de prestação de contas lançados na Conta Azul e ainda
+não pagos, com vencimento de amanhã até o próximo dia útil (o mesmo aviso das
+16h do financeiro). A Conta Azul só é lida, nunca alterada.
+Na aba AVISO A PAGAR:
+- clique em "Entrar na Conta Azul" e entre com a conta do escritório e o
+  código de verificação; a janela fecha sozinha quando o login terminar;
+- ponha para quem vai o aviso e, se quiser, marque "Enviar sozinho todo dia
+  útil" (horário padrão: 16:00; na sexta, 14:00);
+- clique em SALVAR. "Ver prévia" mostra o e-mail; "Enviar agora" envia na hora.
+A sessão da Conta Azul vence em cerca de uma semana: quando o aviso disser que
+ela venceu, clique de novo em "Entrar na Conta Azul".
+Data do depósito e banco ficam vazios (o programa não lê os extratos dos
+bancos). O valor do depósito e o 📄 vêm da prestação anexada no eGarra.
+
+
+A LISTA DE PRESTAÇÕES
+---------------------
+  Impressa            saiu na impressora.
+  Imprimir à mão      o programa não imprimiu sozinho; veja o motivo no "Detalhe".
+                      Clique em Imprimir (ou imprima pelo arquivo) e depois
+                      em "Marcar como resolvido".
+  É prestação?        o programa ficou em dúvida. Abra o arquivo e escolha
+                      "É prestação: imprimir" ou "Não é prestação".
+  Conferir impressora o envio falhou no meio. Veja o que saiu antes de
+                      imprimir de novo.
+
+
+IMPORTANTE
+----------
+- Deixe o programa ATIVO em UM computador só. Dois computadores ativos
+  imprimem cada prestação duas vezes.
+- Na primeira vez, ele só imprime o que for anexado DEPOIS daquele momento
+  (campo "Imprimir só a partir de", nas Configurações).
+- Os arquivos baixados e o registro ficam em:
+  %LOCALAPPDATA%\ImpressoraPrestacoes
+  (botão "Abrir pasta do programa", na aba Registro).

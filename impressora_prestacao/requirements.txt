@@ -1,0 +1,15 @@
+cffi==2.1.1
+charset-normalizer==3.5.3
+cryptography==51.0.1
+dxpdf==0.8.1
+greenlet==3.5.6
+pdfminer.six==20260107
+pdfplumber==0.11.11
+pillow==13.0.0
+playwright==1.65.3
+pycparser==3.12
+PyMySQL==1.2.4
+pypdfium2==5.15.2
+pystray==0.19.5
+pywin32==312
+six==1.17.0

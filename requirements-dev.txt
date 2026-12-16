@@ -1,0 +1,3 @@
+# testes (a montagem do .exe usa impressora_prestacao/requirements*.txt)
+-r impressora_prestacao/requirements.txt
+pytest
