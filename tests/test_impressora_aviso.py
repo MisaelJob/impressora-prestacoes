@@ -259,3 +259,38 @@ def test_a_trava_e_solta_quando_o_edge_nao_abre(monkeypatch):
     with pytest.raises(contaazul.ErroContaAzul), contaazul.Navegador(esperar_s=1):
         pass
     assert not contaazul.trava.locked()
+
+
+def test_data_manual_busca_so_aquele_dia(dados, monkeypatch):
+    pedidos = []
+
+    def lista(de, ate):
+        pedidos.append((de, ate))
+        return []
+
+    monkeypatch.setattr(contaazul, "contas_a_pagar", lista)
+    # sexta: o automático cobre sábado a segunda; o manual, só o dia escolhido
+    aviso.preparar(_cfg(), date(2026, 12, 18))
+    aviso.preparar(_cfg(), date(2026, 12, 18), vencimento=date(2027, 1, 7))
+    assert pedidos == [(date(2026, 12, 19), date(2026, 12, 21)), (date(2027, 1, 7), date(2027, 1, 7))]
+
+
+def test_enviar_com_data_manual_usa_a_data_no_assunto(dados, monkeypatch):
+    from impressora_prestacao import email_outlook
+
+    enviados = []
+    monkeypatch.setattr(contaazul, "contas_a_pagar", lambda de, ate: [])
+    monkeypatch.setattr(email_outlook, "enviar", lambda para, assunto, html, via: enviados.append(assunto))
+    aviso.enviar(_cfg(), vencimento=date(2027, 1, 7))
+    assert "em 07/01/2027" in enviados[0]
+
+
+@pytest.mark.parametrize("texto", ["07/01/2027", " 2027-01-07 "])
+def test_ler_data(texto):
+    assert aviso.ler_data(texto) == date(2027, 1, 7)
+
+
+@pytest.mark.parametrize("texto", ["", "31/02/2027", "amanhã", "7/1"])
+def test_ler_data_invalida(texto):
+    with pytest.raises(ValueError):
+        aviso.ler_data(texto)

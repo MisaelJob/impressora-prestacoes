@@ -61,6 +61,17 @@ def janela(hoje: date) -> tuple[date, date]:
     return hoje + timedelta(days=1), proximo_dia_util(hoje)
 
 
+def ler_data(texto: str) -> date:
+    """dd/mm/aaaa (ou aaaa-mm-dd) digitado na tela."""
+    texto = (texto or "").strip()
+    for formato in ("%d/%m/%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(texto, formato).date()
+        except ValueError:
+            pass
+    raise ValueError("Data inválida. Use dia/mês/ano, por exemplo 07/01/2027.")
+
+
 def hora_do_envio(texto: str) -> time:
     try:
         return datetime.strptime((texto or "").strip(), "%H:%M").time()
@@ -262,9 +273,12 @@ def montar(lista: list[dict], de: date, ate: date, aviso: str | None = None) -> 
     return assunto, html
 
 
-def preparar(cfg: config.Config, hoje: date | None = None) -> tuple[str, str, str | None]:
-    """(assunto, html, problema): lê a Conta Azul e monta. Sem a Conta Azul, o e-mail diz o problema."""
-    de, ate = janela(hoje or date.today())
+def preparar(
+    cfg: config.Config, hoje: date | None = None, vencimento: date | None = None
+) -> tuple[str, str, str | None]:
+    """(assunto, html, problema): lê a Conta Azul e monta. Sem a Conta Azul, o e-mail diz o problema.
+    `vencimento`: data escolhida à mão (só esse dia); sem ela, a janela automática de `janela`."""
+    de, ate = (vencimento, vencimento) if vencimento else janela(hoje or date.today())
     try:
         lancamentos = contaazul.contas_a_pagar(de, ate)
     except egarra.ErroEgarra as e:
@@ -278,7 +292,7 @@ def preparar(cfg: config.Config, hoje: date | None = None) -> tuple[str, str, st
     return (*montar(lista, de, ate), None)
 
 
-def enviar(cfg: config.Config, automatico: bool = False) -> str:
+def enviar(cfg: config.Config, automatico: bool = False, vencimento: date | None = None) -> str:
     """Monta e envia o aviso pelo Outlook. O automático registra o dia (não tenta de novo no mesmo dia, nem com
     erro). Sem a Conta Azul, envia dizendo isso e devolve o erro para a tela."""
     from impressora_prestacao import email_outlook, resumo
@@ -291,7 +305,7 @@ def enviar(cfg: config.Config, automatico: bool = False) -> str:
     try:
         if automatico:
             estado.valor_gravar(con, "aviso_ultimo_dia", agora.date().isoformat())
-        assunto, html, problema = preparar(cfg, agora.date())
+        assunto, html, problema = preparar(cfg, agora.date(), vencimento)
         try:
             email_outlook.enviar(para, assunto, html, via=cfg.email_via)
         except Exception as e:

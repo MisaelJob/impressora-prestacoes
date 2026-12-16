@@ -404,13 +404,25 @@ class App:
         ttk.Label(f, text="Horário na sexta").grid(row=6, column=0, sticky="w", pady=3)
         self.v_aviso_hora_sexta = tk.StringVar()
         ttk.Entry(f, textvariable=self.v_aviso_hora_sexta, width=8).grid(row=6, column=1, sticky="w")
+        ttk.Label(f, text="Vencimento (prévia e envio agora)").grid(row=7, column=0, sticky="w", pady=(10, 3))
+        escolha = ttk.Frame(f)
+        escolha.grid(row=7, column=1, columnspan=2, sticky="w", pady=(10, 3))
+        self.v_aviso_modo = tk.StringVar(value="auto")
+        ttk.Radiobutton(escolha, text="Automático (amanhã até o próximo dia útil)", value="auto",
+                        variable=self.v_aviso_modo).pack(side="left")  # fmt: skip
+        ttk.Radiobutton(escolha, text="Data manual:", value="manual", variable=self.v_aviso_modo).pack(
+            side="left", padx=(14, 4))  # fmt: skip
+        self.v_aviso_data = tk.StringVar()
+        ttk.Entry(escolha, textvariable=self.v_aviso_data, width=12).pack(side="left")
+        ttk.Label(escolha, text="dd/mm/aaaa; só esse dia. O envio sozinho é sempre automático.",
+                  foreground=CINZA).pack(side="left", padx=8)  # fmt: skip
         botoes = ttk.Frame(f)
-        botoes.grid(row=7, column=0, columnspan=3, sticky="w", pady=(14, 0))
+        botoes.grid(row=8, column=0, columnspan=3, sticky="w", pady=(14, 0))
         ttk.Button(botoes, text="💾 Salvar", style="Grande.TButton", command=self.salvar_aviso).pack(side="left")
         ttk.Button(botoes, text="Ver prévia", command=self.previa_aviso).pack(side="left", padx=(12, 4))
         ttk.Button(botoes, text="✉ Enviar agora", command=self.enviar_aviso).pack(side="left", padx=4)
         self.lbl_aviso = ttk.Label(f, text="", foreground=CINZA)
-        self.lbl_aviso.grid(row=8, column=0, columnspan=3, sticky="w", pady=(14, 0))
+        self.lbl_aviso.grid(row=9, column=0, columnspan=3, sticky="w", pady=(14, 0))
         return f
 
     def _aba_registro(self, pai):
@@ -784,6 +796,12 @@ class App:
     def testar_conta_azul(self):
         self._em_segundo_plano(contaazul.testar)
 
+    def _vencimento_aviso(self):
+        """None no modo automático; a data digitada no manual (ValueError se estiver errada)."""
+        if self.v_aviso_modo.get() != "manual":
+            return None
+        return aviso.ler_data(self.v_aviso_data.get())
+
     def previa_aviso(self):
         import tempfile
 
@@ -801,22 +819,29 @@ class App:
             os.startfile(arquivo)
 
         cfg = config.carregar()
-        self._em_segundo_plano(lambda: aviso.preparar(cfg), ok_msg=False, depois=abrir)
+        try:
+            vencimento = self._vencimento_aviso()
+        except ValueError as e:
+            messagebox.showerror(config.NOME_PROGRAMA, str(e))
+            return
+        self._em_segundo_plano(lambda: aviso.preparar(cfg, vencimento=vencimento), ok_msg=False, depois=abrir)
 
     def enviar_aviso(self):
         try:
             cfg = self._aviso_da_tela()
+            vencimento = self._vencimento_aviso()
         except ValueError as e:
             messagebox.showerror(config.NOME_PROGRAMA, str(e))
             return
         if not cfg.aviso_para:
             messagebox.showwarning(config.NOME_PROGRAMA, "Preencha para quem vai o aviso.")
             return
-        if not messagebox.askyesno(config.NOME_PROGRAMA, f"Enviar agora o aviso das prestações a pagar para "
-                                   f"{cfg.aviso_para}?"):  # fmt: skip
+        quando = f" (vencimento {vencimento:%d/%m/%Y})" if vencimento else ""
+        if not messagebox.askyesno(config.NOME_PROGRAMA, f"Enviar agora o aviso das prestações a pagar{quando} "
+                                   f"para {cfg.aviso_para}?"):  # fmt: skip
             return
         config.salvar(cfg)
-        self._em_segundo_plano(lambda: aviso.enviar(cfg))
+        self._em_segundo_plano(lambda: aviso.enviar(cfg, vencimento=vencimento))
 
     def _config_da_tela(self) -> config.Config:
         cfg = config.carregar()
