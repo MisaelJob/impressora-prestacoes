@@ -61,6 +61,7 @@ class Config:
     aviso_auto: bool = False  # envia sozinho nos dias úteis
     aviso_hora: str = "16:00"  # como no projeto: 16:00 nos dias úteis
     aviso_hora_sexta: str = "14:00"  # e 14:00 na sexta
+    pasta_bancos: str = ""  # pasta raiz dos extratos Excel (BANCOS\<BANCO>\<ANO>\<Banco> <Mês> <ANO>.xlsx)
 
     def faltando(self) -> list[str]:
         """O que falta preencher para a rotina rodar. O login do eGarra é opcional: sem ele, vale a sessão aberta

@@ -43,6 +43,218 @@ _MARCAS_EMPRESA = frozenset({"LTDA", "EIRELI", "ME", "EPP", "ASSOCIACAO", "COOPE
 _SA = re.compile(r"\bS\s*[/.]\s*A\b")
 _TOKEN_SEPARADOR = re.compile(r"[^A-Z0-9]+")
 
+# ------------------------------------------------------------------ dados do depósito (cascade: Excel > balão > andamento)
+_BANCOS_FRAG = (
+    ("risul", "Banrisul"), ("banri", "Banrisul"), ("bnari", "Banrisul"),
+    ("banco do brasil", "Banco do Brasil"), (" bb ", "Banco do Brasil"), (" bb-", "Banco do Brasil"),
+    ("itau", "Itaú"), ("itahu", "Itaú"),
+    ("caixa", "Caixa"), (" cef ", "Caixa"),
+    ("brades", "Bradesco"),
+    ("santan", "Santander"),
+    ("sicre", "Sicredi/Sicoob"), ("sicoo", "Sicredi/Sicoob"),
+)
+_BANCO_DO_EXTRATO = {
+    "BANRISUL": "Banrisul", "BB": "Banco do Brasil", "ITAU": "Itaú",
+    "CAIXA": "Caixa", "BRADESCO": "Bradesco",
+}
+_MESES_PT = {
+    "JANEIRO": 1, "FEVEREIRO": 2, "MARCO": 3, "ABRIL": 4,
+    "MAIO": 5, "JUNHO": 6, "JULHO": 7, "AGOSTO": 8,
+    "SETEMBRO": 9, "OUTUBRO": 10, "NOVEMBRO": 11, "DEZEMBRO": 12,
+}
+_DATA_DEP = re.compile(r"\b(\d{1,2})/(\d{2})(?:/(\d{4}|\d{2}))?\b")
+_REAIS_CELULA = re.compile(r"(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})")
+_DIAS_VIRADA_DEP = 31
+_EMPRESA_EXT = frozenset({"LTDA", "EIRELI", "SA", "ME", "EPP"})
+
+
+def _limpar_html_dep(texto: str) -> str:
+    from html import unescape
+    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", texto or ""))).strip()
+
+
+def _palavras_busca_dep(contratante: str) -> list[str]:
+    partes = [p for p in documento.normalizar(contratante or "").split() if len(p) > 2 and p not in _EMPRESA_EXT]
+    if not partes:
+        return []
+    if any(x in _EMPRESA_EXT for x in documento.normalizar(contratante).split()):
+        return partes[:1]
+    return [partes[0], partes[-1]] if len(partes) >= 2 else partes
+
+
+def _valor_da_celula(raw) -> float | None:
+    texto = str(raw or "").replace("+", "").strip()
+    if not texto or any(c in texto for c in ("-", "–")):
+        return None
+    m = _REAIS_CELULA.search(texto.replace(" ", ""))
+    if not m:
+        return None
+    return float(m.group(1).replace(".", "").replace(",", "."))
+
+
+def _mes_do_arquivo(nome_arquivo: str, ano: int) -> date | None:
+    n = documento.normalizar(nome_arquivo)
+    for abrev, mes in _MESES_PT.items():
+        if abrev in n:
+            return date(ano, mes, 1)
+    return None
+
+
+def _data_ref_dep(valor) -> date | None:
+    try:
+        return date.fromisoformat(str(valor)[:10])
+    except (ValueError, TypeError):
+        return None
+
+
+def _extrair_banco_data_dep(texto: str, referencia: date) -> tuple[str | None, str | None]:
+    """(banco, 'AAAA-MM-DD') extraídos do texto livre; qualquer campo pode ser None."""
+    limpo = _limpar_html_dep(texto)
+    busca = f" {limpo.lower()} "
+    banco = next((nome for frag, nome in _BANCOS_FRAG if frag in busca), None)
+    m = _DATA_DEP.search(limpo)
+    data_iso = None
+    if m:
+        ano = referencia.year
+        if m.group(3):
+            ano = int(m.group(3)) + (2000 if len(m.group(3)) == 2 else 0)
+        try:
+            dia = date(ano, int(m.group(2)), int(m.group(1)))
+            if not m.group(3) and dia > referencia + timedelta(days=_DIAS_VIRADA_DEP):
+                dia = dia.replace(year=dia.year - 1)
+            data_iso = dia.isoformat()
+        except ValueError:
+            pass
+    return banco, data_iso
+
+
+def _andamento_do_grupo(cfg: config.Config, grupo: dict) -> tuple[str | None, str | None]:
+    """(banco, data) lidos do texto da tarefa no eGarra; (None, None) em qualquer erro."""
+    id_tarefa = grupo.get("id_tarefa")
+    if not id_tarefa:
+        return None, None
+    try:
+        rows = egarra.consultar(
+            cfg,
+            "SELECT descricao, dt_cadastro FROM gar_tarefa WHERE id = %s AND id_excluido = 0 LIMIT 1",
+            (int(id_tarefa),),
+        )
+    except egarra.ErroEgarra:
+        return None, None
+    if not rows or not rows[0].get("descricao"):
+        return None, None
+    ref = _data_ref_dep(rows[0].get("dt_cadastro")) or date.today()
+    return _extrair_banco_data_dep(rows[0]["descricao"], ref)
+
+
+def _balao_do_grupo(cfg: config.Config, grupo: dict) -> tuple[str | None, str | None]:
+    """(banco, data) lidos do balão da parcela mais recente do caso no eGarra; (None, None) em qualquer erro."""
+    id_caso = grupo.get("id_caso")
+    if not id_caso:
+        return None, None
+    try:
+        rows = egarra.consultar(
+            cfg,
+            "SELECT fp.observacao, fp.dt_cadastro FROM gar_faturamento_parcelas fp "
+            "JOIN gar_faturamento f ON f.id = fp.id_faturamento "
+            "WHERE f.id_caso = %s AND fp.observacao IS NOT NULL AND fp.observacao <> '' "
+            "ORDER BY fp.dt_cadastro DESC LIMIT 1",
+            (int(id_caso),),
+        )
+    except egarra.ErroEgarra:
+        return None, None
+    if not rows or not rows[0].get("observacao"):
+        return None, None
+    ref = _data_ref_dep(rows[0].get("dt_cadastro")) or date.today()
+    return _extrair_banco_data_dep(rows[0]["observacao"], ref)
+
+
+def _deposito_do_excel(cfg: config.Config, grupo: dict) -> tuple[str | None, str | None]:
+    """(banco, 'AAAA-MM-DD') do extrato Excel do BANCOS; (None, None) se não configurado ou não achar."""
+    pasta_b = getattr(cfg, "pasta_bancos", "").strip()
+    if not pasta_b:
+        return None, None
+    raiz = Path(pasta_b)
+    if not raiz.is_dir():
+        return None, None
+    valor = grupo.get("valor_processo")
+    contratante = grupo.get("contratante") or ""
+    if not valor or not contratante:
+        return None, None
+    criado = _data_ref_dep(grupo.get("criado_em")) or date.today()
+    de = criado - timedelta(days=90)
+    palavras = _palavras_busca_dep(contratante)
+    if not palavras:
+        return None, None
+    try:
+        import openpyxl
+    except ImportError:
+        return None, None
+    matches: list[tuple[str, str]] = []
+    for banco_dir in raiz.iterdir():
+        if not banco_dir.is_dir():
+            continue
+        banco_ext = banco_dir.name.upper()
+        for ano_dir in banco_dir.iterdir():
+            if not ano_dir.is_dir() or not ano_dir.name.isdigit():
+                continue
+            ano = int(ano_dir.name)
+            for xlsx in ano_dir.glob("*.xlsx"):
+                if xlsx.name.startswith("~"):
+                    continue
+                n = documento.normalizar(xlsx.stem)
+                if any(x in n for x in ("COPIA", "BACKUP", "TESTE")):
+                    continue
+                data_arq = _mes_do_arquivo(xlsx.name, ano)
+                if not data_arq:
+                    continue
+                fim_mes = date(data_arq.year, data_arq.month, 28)
+                if data_arq > criado + timedelta(days=5) or fim_mes < de:
+                    continue
+                try:
+                    wb = openpyxl.load_workbook(str(xlsx), read_only=True, data_only=True)
+                except Exception:  # noqa: BLE001
+                    continue
+                for guia in wb.sheetnames:
+                    if not guia.isdigit():
+                        continue
+                    try:
+                        data_entrada = date(ano, data_arq.month, int(guia))
+                    except ValueError:
+                        continue
+                    if not (de <= data_entrada <= criado + timedelta(days=5)):
+                        continue
+                    ws = wb[guia]
+                    cab = None
+                    for i, row in enumerate(ws.iter_rows(min_row=1, max_row=6, values_only=True)):
+                        if any("HIST" in str(c or "").upper() or "ENTR" in str(c or "").upper() for c in row):
+                            cab = i + 2
+                            break
+                    if cab is None:
+                        continue
+                    for row in ws.iter_rows(min_row=cab, values_only=True):
+                        hist = documento.normalizar(str(row[0] or ""))
+                        if any(x in hist for x in ("APLIC AUTO", "SALDO", "TOTAL")):
+                            continue
+                        if not all(p in hist for p in palavras):
+                            continue
+                        entrada = _valor_da_celula(row[1] if len(row) > 1 else None)
+                        if entrada is None or not documento.mesmo_valor(entrada, float(valor)):
+                            continue
+                        matches.append((_BANCO_DO_EXTRATO.get(banco_ext, banco_ext.capitalize()), data_entrada.isoformat()))
+                wb.close()
+    return matches[0] if len(matches) == 1 else (None, None)
+
+
+def _deposito_do_grupo(cfg: config.Config, grupo: dict) -> dict:
+    """Banco e data do depósito desta prestação pelo cascade: Excel > balão > andamento."""
+    banco_e, data_e = _deposito_do_excel(cfg, grupo)
+    if banco_e and data_e:
+        return {"banco": banco_e, "data_deposito": data_e}
+    banco_b, data_b = _balao_do_grupo(cfg, grupo)
+    banco_a, data_a = _andamento_do_grupo(cfg, grupo)
+    return {"banco": banco_b or banco_a, "data_deposito": data_b or data_a}
+
 
 # ------------------------------------------------------------------ dias
 def dia_util(d: date) -> bool:
@@ -197,7 +409,8 @@ def itens(cfg: config.Config, con, lancamentos: list[dict], de: date, ate: date)
     for lanc in a_pagar(lancamentos, de, ate):
         valor = total(lanc)
         item = {"nome": nome_da_descricao(lanc.get("description")), "vencimento": str(lanc.get("dueDate"))[:10],
-                "valor": valor, "valor_deposito": None, "link": None, "avisos": []}  # fmt: skip
+                "valor": valor, "valor_deposito": None, "banco": None, "data_deposito": None,
+                "link": None, "avisos": []}  # fmt: skip
         grupo = _grupo_do_cliente(con, lanc.get("description") or "")
         if grupo is None:
             item["avisos"].append(SEM_PRESTACAO)
@@ -207,6 +420,9 @@ def itens(cfg: config.Config, con, lancamentos: list[dict], de: date, ate: date)
             repasse = _repasse_da_prestacao(grupo)
             if repasse is not None and not documento.mesmo_valor(repasse, valor):
                 item["avisos"].append(f"repasse na prestação: {_reais(repasse)}")
+            dep = _deposito_do_grupo(cfg, grupo)
+            item["banco"] = dep.get("banco")
+            item["data_deposito"] = dep.get("data_deposito")
         saida.append(item)
     return sorted(saida, key=lambda i: (i["vencimento"], i["nome"]))
 
@@ -230,6 +446,15 @@ def _valor_deposito(v: float | None) -> str:
     return f"<b>{_reais(v)}</b>" if v is not None else ""
 
 
+def _data_celula(d: str | None) -> str:
+    if not d:
+        return ""
+    try:
+        return date.fromisoformat(d[:10]).strftime("%d/%m/%Y")
+    except ValueError:
+        return d
+
+
 def _icone(link: str | None) -> str:
     if not link:
         return ""
@@ -240,9 +465,9 @@ def montar(lista: list[dict], de: date, ate: date, aviso: str | None = None) -> 
     """(assunto, html). `aviso`: problema para o rodapé (ex.: a Conta Azul não respondeu)."""
     periodo = _periodo(de, ate)
     rodape = f'<p style="color:#a15c00">⚠️ {escape(aviso)}</p>' if aviso else ""
-    rodape += (f'<p style="color:#888;font-size:9pt">Data do depósito e banco não aparecem: este aviso sai da '
-               f"{escape(config.NOME_PROGRAMA)}, que não lê os extratos dos bancos. Valor do depósito e 📄 vêm da "
-               "prestação anexada no eGarra.</p>")  # fmt: skip
+    rodape += ('<p style="color:#888;font-size:9pt">Valor do depósito e 📄 vêm da prestação anexada no eGarra. '
+               "Banco e data: do extrato Excel (pasta BANCOS) quando configurado; "
+               "senão do balão da parcela ou do texto da tarefa no eGarra.</p>")
     if aviso and not lista:
         return f"Aviso das prestações a pagar {periodo}: não montado", f"<p>{escape(aviso)}</p>"
     if not lista:
@@ -254,9 +479,11 @@ def montar(lista: list[dict], de: date, ate: date, aviso: str | None = None) -> 
     direita = 'style="border:1px solid #ccc;padding:4px 8px;text-align:right"'
     centro = 'style="border:1px solid #ccc;padding:4px 8px;text-align:center"'
     linhas = "".join(
-        f"<tr><td {celula}>{escape(i['nome'])}</td><td {celula}></td>"
+        f"<tr><td {celula}>{escape(i['nome'])}</td>"
+        f"<td {celula}>{escape(_data_celula(i.get('data_deposito')))}</td>"
         f"<td {direita}>{_valor_deposito(i.get('valor_deposito'))}</td>"
-        f"<td {celula}></td><td {direita}>{_reais(i['valor'])}</td><td {centro}>{_icone(i.get('link'))}</td>"
+        f"<td {celula}>{escape(i.get('banco') or '')}</td>"
+        f"<td {direita}>{_reais(i['valor'])}</td><td {centro}>{_icone(i.get('link'))}</td>"
         f"<td {celula}>{escape('; '.join(i.get('avisos') or []))}</td></tr>"
         for i in lista
     )

@@ -404,9 +404,14 @@ class App:
         ttk.Label(f, text="Horário na sexta").grid(row=6, column=0, sticky="w", pady=3)
         self.v_aviso_hora_sexta = tk.StringVar()
         ttk.Entry(f, textvariable=self.v_aviso_hora_sexta, width=8).grid(row=6, column=1, sticky="w")
-        ttk.Label(f, text="Vencimento (prévia e envio agora)").grid(row=7, column=0, sticky="w", pady=(10, 3))
+        ttk.Label(f, text="Pasta BANCOS").grid(row=7, column=0, sticky="w", pady=3)
+        self.v_pasta_bancos = tk.StringVar()
+        ttk.Entry(f, textvariable=self.v_pasta_bancos, width=60).grid(row=7, column=1, sticky="w")
+        ttk.Label(f, text="caminho da pasta raiz dos extratos Excel; vazio = sem extrato",
+                  foreground=CINZA).grid(row=7, column=2, sticky="w", padx=8)  # fmt: skip
+        ttk.Label(f, text="Vencimento (prévia e envio agora)").grid(row=8, column=0, sticky="w", pady=(10, 3))
         escolha = ttk.Frame(f)
-        escolha.grid(row=7, column=1, columnspan=2, sticky="w", pady=(10, 3))
+        escolha.grid(row=8, column=1, columnspan=2, sticky="w", pady=(10, 3))
         self.v_aviso_modo = tk.StringVar(value="auto")
         ttk.Radiobutton(escolha, text="Automático (amanhã até o próximo dia útil)", value="auto",
                         variable=self.v_aviso_modo).pack(side="left")  # fmt: skip
@@ -417,12 +422,12 @@ class App:
         ttk.Label(escolha, text="dd/mm/aaaa; só esse dia. O envio sozinho é sempre automático.",
                   foreground=CINZA).pack(side="left", padx=8)  # fmt: skip
         botoes = ttk.Frame(f)
-        botoes.grid(row=8, column=0, columnspan=3, sticky="w", pady=(14, 0))
+        botoes.grid(row=9, column=0, columnspan=3, sticky="w", pady=(14, 0))
         ttk.Button(botoes, text="💾 Salvar", style="Grande.TButton", command=self.salvar_aviso).pack(side="left")
         ttk.Button(botoes, text="Ver prévia", command=self.previa_aviso).pack(side="left", padx=(12, 4))
         ttk.Button(botoes, text="✉ Enviar agora", command=self.enviar_aviso).pack(side="left", padx=4)
         self.lbl_aviso = ttk.Label(f, text="", foreground=CINZA)
-        self.lbl_aviso.grid(row=9, column=0, columnspan=3, sticky="w", pady=(14, 0))
+        self.lbl_aviso.grid(row=10, column=0, columnspan=3, sticky="w", pady=(14, 0))
         return f
 
     def _aba_registro(self, pai):
@@ -708,6 +713,7 @@ class App:
         self.v_aviso_auto.set(cfg.aviso_auto)
         self.v_aviso_hora.set(cfg.aviso_hora)
         self.v_aviso_hora_sexta.set(cfg.aviso_hora_sexta)
+        self.v_pasta_bancos.set(cfg.pasta_bancos)
 
     # --- e-mail do resumo
     def _email_da_tela(self) -> config.Config:
@@ -774,6 +780,7 @@ class App:
             raise ValueError("Para enviar sozinho, preencha para quem vai o aviso.")
         cfg.aviso_para, cfg.aviso_auto = para, self.v_aviso_auto.get()
         cfg.aviso_hora, cfg.aviso_hora_sexta = self.v_aviso_hora.get().strip(), self.v_aviso_hora_sexta.get().strip()
+        cfg.pasta_bancos = self.v_pasta_bancos.get().strip()
         return cfg
 
     def salvar_aviso(self):
