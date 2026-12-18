@@ -10,3 +10,12 @@ def _usuario_vazio(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(casa))
     monkeypatch.setenv("HOME", str(casa))
     monkeypatch.setenv("LOCALAPPDATA", str(casa / "AppData" / "Local"))
+
+
+@pytest.fixture(autouse=True)
+def _sem_busca_no_onedrive_real(monkeypatch):
+    """A busca automática da pasta BANCOS não lê o OneDrive da máquina nos testes (os que a testam passam as raízes)."""
+    from impressora_prestacao import aviso, bancos
+
+    monkeypatch.setattr(bancos, "raizes_padrao", lambda: [])
+    monkeypatch.setattr(aviso, "_ACHADA", {"pasta": None, "tentou_em": 0.0})

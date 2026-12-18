@@ -18,6 +18,7 @@ from tkinter import messagebox, ttk
 
 from impressora_prestacao import (
     aviso,
+    bancos,
     config,
     contaazul,
     egarra,
@@ -407,8 +408,11 @@ class App:
         ttk.Label(f, text="Pasta BANCOS").grid(row=7, column=0, sticky="w", pady=3)
         self.v_pasta_bancos = tk.StringVar()
         ttk.Entry(f, textvariable=self.v_pasta_bancos, width=60).grid(row=7, column=1, sticky="w")
-        ttk.Label(f, text="caminho da pasta raiz dos extratos Excel; vazio = sem extrato",
-                  foreground=CINZA).grid(row=7, column=2, sticky="w", padx=8)  # fmt: skip
+        ao_lado = ttk.Frame(f)
+        ao_lado.grid(row=7, column=2, sticky="w", padx=8)
+        ttk.Button(ao_lado, text="Procurar", command=self.procurar_pasta_bancos).pack(side="left")
+        ttk.Label(ao_lado, text="vazio = o programa procura sozinho no OneDrive", foreground=CINZA).pack(
+            side="left", padx=8)  # fmt: skip
         ttk.Label(f, text="Vencimento (prévia e envio agora)").grid(row=8, column=0, sticky="w", pady=(10, 3))
         escolha = ttk.Frame(f)
         escolha.grid(row=8, column=1, columnspan=2, sticky="w", pady=(10, 3))
@@ -792,7 +796,26 @@ class App:
         config.salvar(cfg)
         self.v_aviso_para.set(cfg.aviso_para)
         log.info("configuração do aviso salva")
+        if cfg.pasta_bancos and not os.path.isdir(cfg.pasta_bancos):
+            messagebox.showwarning(config.NOME_PROGRAMA, "Aviso salvo, mas o que está em Pasta BANCOS não é uma pasta "
+                                   "que exista. Apague o campo ou clique em Procurar; enquanto isso o programa "
+                                   "procura a pasta sozinho.")  # fmt: skip
+            return
         messagebox.showinfo(config.NOME_PROGRAMA, "Aviso salvo.")
+
+    def procurar_pasta_bancos(self):
+        def depois(achada, erro):
+            if erro is not None:
+                messagebox.showerror(config.NOME_PROGRAMA, f"A busca falhou: {erro}")
+            elif achada:
+                self.v_pasta_bancos.set(str(achada))
+                messagebox.showinfo(config.NOME_PROGRAMA, f"Achei a pasta BANCOS:\n{achada}\n\nClique em Salvar para "
+                                    "guardar (com o campo vazio o programa também acha sozinho).")  # fmt: skip
+            else:
+                messagebox.showwarning(config.NOME_PROGRAMA, "Não achei a pasta BANCOS no OneDrive desta máquina. Cole "
+                                       "o caminho dela no campo e clique em Salvar.")  # fmt: skip
+
+        self._em_segundo_plano(bancos.achar, ok_msg=False, depois=depois)
 
     def entrar_conta_azul(self):
         messagebox.showinfo(config.NOME_PROGRAMA, "Vai abrir o Edge na Conta Azul. Entre com a conta do escritório "

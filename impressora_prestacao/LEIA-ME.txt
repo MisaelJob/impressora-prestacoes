@@ -60,9 +60,11 @@ Na aba AVISO A PAGAR:
 - clique em SALVAR. "Ver prévia" mostra o e-mail; "Enviar agora" envia na hora.
 A sessão da Conta Azul vence em cerca de uma semana: quando o aviso disser que
 ela venceu, clique de novo em "Entrar na Conta Azul".
-Banco e data do depósito vêm, em ordem: do extrato Excel da pasta BANCOS
-(configurada na aba), do balão da parcela no eGarra, ou do texto da tarefa
-no eGarra. Sem nenhuma dessas fontes, ficam vazios.
+Banco e data do depósito vêm, em ordem: do extrato Excel da pasta BANCOS, do
+balão da parcela no eGarra, ou do texto da tarefa no eGarra. Sem nenhuma
+dessas fontes, ficam vazios. A pasta BANCOS o programa acha sozinho no OneDrive
+(a que tem uma pasta por banco e por ano); o botão "Procurar" mostra qual achou
+e, se quiser outra, cole o caminho no campo "Pasta BANCOS".
 O valor do depósito e o 📄 vêm da prestação anexada no eGarra.
 
 

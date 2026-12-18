@@ -10,8 +10,8 @@ De onde vem cada coluna:
 - Nome e Repasse: o lançamento da Conta Azul.
 - Valor do depósito e 📄: a prestação do mesmo cliente que este programa baixou do eGarra (o valor do processo
   escrito nela e o link do arquivo no eGarra). Sem prestação no programa, ficam vazios e a Observação diz.
-- Data do depósito e Banco: extratos Excel da pasta BANCOS (quando configurada) > balão da parcela no eGarra > texto
-  da tarefa no eGarra. Sem nenhuma dessas fontes, ficam vazios.
+- Data do depósito e Banco: extratos Excel da pasta BANCOS (a escrita na aba ou, com o campo vazio, a achada sozinha
+  no OneDrive: `bancos.py`) > balão da parcela no eGarra > texto da tarefa no eGarra. Sem nenhuma, ficam vazios.
 - Observação: prestação não encontrada no programa; repasse escrito na prestação diferente do lançado.
 
 Diferenças do projeto, de propósito: dia útil é de segunda a sexta (sem o cadastro de feriados, que é do projeto);
@@ -24,15 +24,25 @@ Envio pelo Outlook de quem usa (`email_outlook.py`), à mão (com prévia) ou so
 
 from __future__ import annotations
 
+import logging
 import re
+import threading
 from datetime import date, datetime, time, timedelta
 from difflib import SequenceMatcher
 from html import escape
 from pathlib import Path
+from time import monotonic
 
-import logging
-
-from impressora_prestacao import config, contaazul, documento, egarra, estado, link_web, tabela_prestacao
+from impressora_prestacao import (
+    bancos,
+    config,
+    contaazul,
+    documento,
+    egarra,
+    estado,
+    link_web,
+    tabela_prestacao,
+)
 
 log = logging.getLogger("impressora")
 
@@ -177,9 +187,41 @@ def _balao_do_grupo(cfg: config.Config, grupo: dict) -> tuple[str | None, str | 
     return _extrair_banco_data_dep(rows[0]["observacao"], ref)
 
 
+_ACHADA: dict = {"pasta": None, "tentou_em": 0.0}  # a busca automática da pasta BANCOS, uma vez por processo
+_REPETIR_BUSCA_S = 600  # não achou: tenta de novo só depois de 10 minutos
+_trava_busca = threading.Lock()
+
+
+def pasta_bancos(cfg: config.Config) -> str:
+    """A pasta BANCOS: a escrita na tela e, com o campo vazio, a achada sozinha no OneDrive ("" se nenhuma)."""
+    escrita = (getattr(cfg, "pasta_bancos", "") or "").strip()
+    if escrita and Path(escrita).is_dir():
+        return escrita
+    if escrita and _ACHADA.get("invalida") != escrita:  # caminho errado (ex.: de um arquivo): avisa uma vez e procura
+        _ACHADA["invalida"] = escrita
+        log.warning("aviso: a Pasta BANCOS escrita na aba não é uma pasta (%s): procurando sozinho", escrita)
+    with _trava_busca:
+        pasta = _ACHADA["pasta"]
+        if pasta:
+            if Path(pasta).is_dir():
+                return pasta
+            _ACHADA["pasta"], _ACHADA["tentou_em"] = None, 0.0  # a pasta achada sumiu: procura já, sem esperar
+        agora = monotonic()
+        if _ACHADA["tentou_em"] and agora - _ACHADA["tentou_em"] < _REPETIR_BUSCA_S:
+            return ""
+        _ACHADA["tentou_em"] = agora
+        try:
+            achada = bancos.achar()
+        except Exception as e:  # noqa: BLE001 - a busca é um extra: sem ela, o aviso segue sem o extrato
+            log.warning("aviso: busca da pasta BANCOS falhou (%s: %s)", type(e).__name__, e)
+            achada = None
+        _ACHADA["pasta"] = str(achada) if achada else None
+        return _ACHADA["pasta"] or ""
+
+
 def _deposito_do_excel(cfg: config.Config, grupo: dict) -> tuple[str | None, str | None, str | None, str | None]:
     """(banco, 'AAAA-MM-DD', caminho_xlsx, guia) do extrato Excel do BANCOS; (None, None, None, None) se não achar."""
-    pasta_b = getattr(cfg, "pasta_bancos", "").strip()
+    pasta_b = pasta_bancos(cfg)
     if not pasta_b:
         return None, None, None, None
     raiz = Path(pasta_b)
@@ -436,6 +478,7 @@ def itens(cfg: config.Config, con, lancamentos: list[dict], de: date, ate: date)
             dep = _deposito_do_grupo(cfg, grupo)
             item["banco"] = dep.get("banco")
             item["data_deposito"] = dep.get("data_deposito")
+            item["link_banco"] = dep.get("link_banco")
         saida.append(item)
     return sorted(saida, key=lambda i: (i["vencimento"], i["nome"]))
 

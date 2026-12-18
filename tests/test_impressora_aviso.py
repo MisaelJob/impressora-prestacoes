@@ -361,6 +361,28 @@ def test_extrato_excel_com_valor_numerico(tmp_path, monkeypatch):
     assert caminho and caminho.endswith(".xlsx") and guia == "11"
 
 
+def test_link_do_extrato_chega_ate_a_tabela(dados, monkeypatch):
+    """O link achado em _deposito_do_grupo tem de ir para o item e virar link na coluna Banco do e-mail."""
+    con = estado.conectar()
+    _grupo(con, "MARIA DA SILVA", 10000.0, str(dados / "maria.pdf"))
+    (dados / "maria.pdf").write_bytes(b"%PDF")
+    monkeypatch.setattr(aviso.tabela_prestacao, "ler", lambda caminho: {"valor_repasse": 700.0})
+    link = "https://site.exemplo/Doc.aspx?sourcedoc=%2Fextrato.xlsx&activeCell=%2715%27%21A1"
+    monkeypatch.setattr(aviso, "_deposito_do_grupo",
+                        lambda cfg, grupo: {"banco": "Banrisul", "data_deposito": "2026-12-15", "link_banco": link})
+    de = ate = date(2026, 12, 15)
+    (item,) = aviso.itens(_cfg(), con, [_lanc()], de, ate)
+    assert item["link_banco"] == link
+    _assunto, html = aviso.montar([item], de, ate)
+    assert ">Banrisul</a>" in html and "https://site.exemplo/Doc.aspx" in html
+    monkeypatch.setattr(aviso, "_deposito_do_grupo",  # sem link (balão ou tarefa): banco em texto simples
+                        lambda cfg, grupo: {"banco": "Banrisul", "data_deposito": None, "link_banco": None})
+    (sem,) = aviso.itens(_cfg(), con, [_lanc()], de, ate)
+    html_sem = aviso.montar([sem], de, ate)[1]
+    assert ">Banrisul</td>" in html_sem and ">Banrisul</a>" not in html_sem
+    con.close()
+
+
 def test_pasta_fora_do_ar_nao_derruba_o_aviso(monkeypatch):
     """OSError na leitura do Excel não derruba o aviso; banco e data ficam None."""
     def excel_offline(cfg, grupo):
