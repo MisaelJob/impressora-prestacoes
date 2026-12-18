@@ -381,7 +381,7 @@ class App:
             row=0, column=0, columnspan=3, sticky="w")  # fmt: skip
         ttk.Label(f, text="Tabela dos repasses de prestação de contas lançados na Conta Azul e não pagos, com "
                   "vencimento de amanhã até o próximo dia útil (o mesmo aviso das 16h do financeiro). A Conta Azul é "
-                  "só lida, nunca alterada. Data do depósito e banco ficam vazios: o programa não lê os extratos. "
+                  "só lida, nunca alterada. Banco e data do depósito vêm do extrato Excel (pasta BANCOS), do balão da parcela ou do texto da tarefa no eGarra. "
                   "Sai pelo Outlook escolhido na aba E-mail.", foreground=CINZA, wraplength=820,
                   justify="left").grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 10))  # fmt: skip
         conta = ttk.Frame(f)

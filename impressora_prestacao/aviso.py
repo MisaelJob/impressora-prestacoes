@@ -10,7 +10,8 @@ De onde vem cada coluna:
 - Nome e Repasse: o lançamento da Conta Azul.
 - Valor do depósito e 📄: a prestação do mesmo cliente que este programa baixou do eGarra (o valor do processo
   escrito nela e o link do arquivo no eGarra). Sem prestação no programa, ficam vazios e a Observação diz.
-- Data do depósito e Banco: **vazios**. No projeto vêm dos extratos dos bancos, que este programa não lê.
+- Data do depósito e Banco: extratos Excel da pasta BANCOS (quando configurada) > balão da parcela no eGarra > texto
+  da tarefa no eGarra. Sem nenhuma dessas fontes, ficam vazios.
 - Observação: prestação não encontrada no programa; repasse escrito na prestação diferente do lançado.
 
 Diferenças do projeto, de propósito: dia útil é de segunda a sexta (sem o cadastro de feriados, que é do projeto);
@@ -29,7 +30,11 @@ from difflib import SequenceMatcher
 from html import escape
 from pathlib import Path
 
+import logging
+
 from impressora_prestacao import config, contaazul, documento, egarra, estado, tabela_prestacao
+
+log = logging.getLogger("impressora")
 
 PARAGRAFO = 'style="margin:0 0 14pt 0;font-family:Calibri,Arial,sans-serif;font-size:11pt"'
 INTRODUCAO = (
@@ -83,6 +88,8 @@ def _palavras_busca_dep(contratante: str) -> list[str]:
 
 
 def _valor_da_celula(raw) -> float | None:
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return float(raw) if raw > 0 else None
     texto = str(raw or "").replace("+", "").strip()
     if not texto or any(c in texto for c in ("-", "–")):
         return None
@@ -139,7 +146,8 @@ def _andamento_do_grupo(cfg: config.Config, grupo: dict) -> tuple[str | None, st
             "SELECT descricao, dt_cadastro FROM gar_tarefa WHERE id = %s AND id_excluido = 0 LIMIT 1",
             (int(id_tarefa),),
         )
-    except egarra.ErroEgarra:
+    except Exception as e:  # noqa: BLE001 - banco e data são complemento: sem eles o aviso sai assim mesmo
+        log.warning("aviso: texto da tarefa não lido (%s: %s)", type(e).__name__, e)
         return None, None
     if not rows or not rows[0].get("descricao"):
         return None, None
@@ -156,12 +164,12 @@ def _balao_do_grupo(cfg: config.Config, grupo: dict) -> tuple[str | None, str | 
         rows = egarra.consultar(
             cfg,
             "SELECT fp.observacao, fp.dt_cadastro FROM gar_faturamento_parcelas fp "
-            "JOIN gar_faturamento f ON f.id = fp.id_faturamento "
-            "WHERE f.id_caso = %s AND fp.observacao IS NOT NULL AND fp.observacao <> '' "
+            "WHERE fp.id_caso = %s AND fp.observacao IS NOT NULL AND fp.observacao <> '' "
             "ORDER BY fp.dt_cadastro DESC LIMIT 1",
             (int(id_caso),),
         )
-    except egarra.ErroEgarra:
+    except Exception as e:  # noqa: BLE001 - banco e data são complemento: sem eles o aviso sai assim mesmo
+        log.warning("aviso: balão da parcela não lido (%s: %s)", type(e).__name__, e)
         return None, None
     if not rows or not rows[0].get("observacao"):
         return None, None
@@ -248,7 +256,11 @@ def _deposito_do_excel(cfg: config.Config, grupo: dict) -> tuple[str | None, str
 
 def _deposito_do_grupo(cfg: config.Config, grupo: dict) -> dict:
     """Banco e data do depósito desta prestação pelo cascade: Excel > balão > andamento."""
-    banco_e, data_e = _deposito_do_excel(cfg, grupo)
+    try:
+        banco_e, data_e = _deposito_do_excel(cfg, grupo)
+    except Exception as e:  # noqa: BLE001 - banco e data são complemento: sem eles o aviso sai assim mesmo
+        log.warning("aviso: extrato Excel não lido (%s: %s)", type(e).__name__, e)
+        banco_e, data_e = None, None
     if banco_e and data_e:
         return {"banco": banco_e, "data_deposito": data_e}
     banco_b, data_b = _balao_do_grupo(cfg, grupo)

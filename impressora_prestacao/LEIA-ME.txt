@@ -60,8 +60,10 @@ Na aba AVISO A PAGAR:
 - clique em SALVAR. "Ver prévia" mostra o e-mail; "Enviar agora" envia na hora.
 A sessão da Conta Azul vence em cerca de uma semana: quando o aviso disser que
 ela venceu, clique de novo em "Entrar na Conta Azul".
-Data do depósito e banco ficam vazios (o programa não lê os extratos dos
-bancos). O valor do depósito e o 📄 vêm da prestação anexada no eGarra.
+Banco e data do depósito vêm, em ordem: do extrato Excel da pasta BANCOS
+(configurada na aba), do balão da parcela no eGarra, ou do texto da tarefa
+no eGarra. Sem nenhuma dessas fontes, ficam vazios.
+O valor do depósito e o 📄 vêm da prestação anexada no eGarra.
 
 
 A LISTA DE PRESTAÇÕES

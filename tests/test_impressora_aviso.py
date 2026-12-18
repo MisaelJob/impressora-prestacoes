@@ -139,7 +139,7 @@ def test_montar_tabela_com_as_colunas_do_projeto_e_total():
     for coluna in ("Nome", "Data do depósito", "Valor do depósito", "Banco", "Repasse", "Prestação", "Observação"):
         assert f">{coluna}</th>" in html
     assert "<b>R$ 10.000,00</b>" in html and "<b>R$ 1.934,50</b>" in html and "📄" in html
-    assert aviso.SEM_PRESTACAO in html and "não lê os extratos" in html
+    assert aviso.SEM_PRESTACAO in html and "do extrato Excel (pasta BANCOS)" in html
 
 
 def test_montar_sem_nada_e_sem_conta_azul():
@@ -294,3 +294,77 @@ def test_ler_data(texto):
 def test_ler_data_invalida(texto):
     with pytest.raises(ValueError):
         aviso.ler_data(texto)
+
+
+# ---------------------------------------------------------------- banco e data do depósito
+def test_balao_busca_pelo_caso_da_parcela(monkeypatch):
+    consultas = []
+
+    def consultar(cfg, sql, params=()):
+        consultas.append((sql, params))
+        return [{"observacao": "Depósito Banrisul 03/12", "dt_cadastro": datetime(2026, 12, 4, 9, 0)}]
+
+    monkeypatch.setattr(aviso.egarra, "consultar", consultar)
+    assert aviso._balao_do_grupo(_cfg(), {"id_caso": 55}) == ("Banrisul", "2026-12-03")
+    ((sql, params),) = consultas
+    assert "fp.id_caso = %s" in sql and "JOIN" not in sql and params == (55,)  # gar_faturamento não tem id_caso
+
+
+def test_erro_do_banco_no_deposito_nao_derruba_o_aviso(monkeypatch):
+    def consultar(cfg, sql, params=()):
+        raise RuntimeError("(1054, Unknown column)")  # erro cru do driver, não ErroEgarra
+
+    monkeypatch.setattr(aviso.egarra, "consultar", consultar)
+    dep = aviso._deposito_do_grupo(_cfg(), {"id_caso": 55, "id_tarefa": 7})
+    assert dep == {"banco": None, "data_deposito": None}
+
+
+# ---------------------------------------------------------------- _valor_da_celula
+@pytest.mark.parametrize(
+    ("raw", "esperado"),
+    [
+        (14177.86, 14177.86),       # float do Excel
+        (1000, 1000.0),             # int do Excel
+        (0, None),                  # zero não é entrada
+        (-500.0, None),             # negativo não é entrada
+        ("1.234,56", 1234.56),      # texto formatado em pt-BR
+        ("-700,00", None),          # texto com traço (saída)
+        (None, None),               # célula vazia
+    ],
+)
+def test_valor_da_celula(raw, esperado):
+    assert aviso._valor_da_celula(raw) == esperado
+
+
+# ---------------------------------------------------------------- extrato Excel
+def test_extrato_excel_com_valor_numerico(tmp_path, monkeypatch):
+    """_deposito_do_excel acha o depósito quando a célula de entrada é float (como o Excel guarda)."""
+    import openpyxl
+
+    banco_dir = tmp_path / "BANRISUL" / "2026"
+    banco_dir.mkdir(parents=True)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "11"
+    ws.append(["HISTÓRICO", "ENTRADA", "SAÍDA", "SALDO"])
+    ws.append(["JOAO SILVA DEP PROCESSO", 5000.0, None, None])
+    wb.save(str(banco_dir / "Banrisul Novembro 2026.xlsx"))
+
+    grupo = {
+        "contratante": "João Silva",
+        "valor_processo": 5000.0,
+        "criado_em": "2026-11-15 10:00:00",
+    }
+    cfg = _cfg(pasta_bancos=str(tmp_path))
+    banco, data = aviso._deposito_do_excel(cfg, grupo)
+    assert banco == "Banrisul" and data == "2026-11-11"
+
+
+def test_pasta_fora_do_ar_nao_derruba_o_aviso(monkeypatch):
+    """OSError na leitura do Excel não derruba o aviso; banco e data ficam None."""
+    def excel_offline(cfg, grupo):
+        raise OSError("OneDrive offline")
+
+    monkeypatch.setattr(aviso, "_deposito_do_excel", excel_offline)
+    dep = aviso._deposito_do_grupo(_cfg(pasta_bancos="/qualquer"), {"id_caso": 55, "id_tarefa": 7})
+    assert dep == {"banco": None, "data_deposito": None}
