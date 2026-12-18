@@ -32,7 +32,7 @@ from pathlib import Path
 
 import logging
 
-from impressora_prestacao import config, contaazul, documento, egarra, estado, tabela_prestacao
+from impressora_prestacao import config, contaazul, documento, egarra, estado, link_web, tabela_prestacao
 
 log = logging.getLogger("impressora")
 
@@ -177,28 +177,28 @@ def _balao_do_grupo(cfg: config.Config, grupo: dict) -> tuple[str | None, str | 
     return _extrair_banco_data_dep(rows[0]["observacao"], ref)
 
 
-def _deposito_do_excel(cfg: config.Config, grupo: dict) -> tuple[str | None, str | None]:
-    """(banco, 'AAAA-MM-DD') do extrato Excel do BANCOS; (None, None) se não configurado ou não achar."""
+def _deposito_do_excel(cfg: config.Config, grupo: dict) -> tuple[str | None, str | None, str | None, str | None]:
+    """(banco, 'AAAA-MM-DD', caminho_xlsx, guia) do extrato Excel do BANCOS; (None, None, None, None) se não achar."""
     pasta_b = getattr(cfg, "pasta_bancos", "").strip()
     if not pasta_b:
-        return None, None
+        return None, None, None, None
     raiz = Path(pasta_b)
     if not raiz.is_dir():
-        return None, None
+        return None, None, None, None
     valor = grupo.get("valor_processo")
     contratante = grupo.get("contratante") or ""
     if not valor or not contratante:
-        return None, None
+        return None, None, None, None
     criado = _data_ref_dep(grupo.get("criado_em")) or date.today()
     de = criado - timedelta(days=90)
     palavras = _palavras_busca_dep(contratante)
     if not palavras:
-        return None, None
+        return None, None, None, None
     try:
         import openpyxl
     except ImportError:
-        return None, None
-    matches: list[tuple[str, str]] = []
+        return None, None, None, None
+    matches: list[tuple[str, str, str, str]] = []
     for banco_dir in raiz.iterdir():
         if not banco_dir.is_dir():
             continue
@@ -249,23 +249,24 @@ def _deposito_do_excel(cfg: config.Config, grupo: dict) -> tuple[str | None, str
                         entrada = _valor_da_celula(row[1] if len(row) > 1 else None)
                         if entrada is None or not documento.mesmo_valor(entrada, float(valor)):
                             continue
-                        matches.append((_BANCO_DO_EXTRATO.get(banco_ext, banco_ext.capitalize()), data_entrada.isoformat()))
+                        matches.append((_BANCO_DO_EXTRATO.get(banco_ext, banco_ext.capitalize()), data_entrada.isoformat(), str(xlsx), guia))
                 wb.close()
-    return matches[0] if len(matches) == 1 else (None, None)
+    return matches[0] if len(matches) == 1 else (None, None, None, None)
 
 
 def _deposito_do_grupo(cfg: config.Config, grupo: dict) -> dict:
     """Banco e data do depósito desta prestação pelo cascade: Excel > balão > andamento."""
     try:
-        banco_e, data_e = _deposito_do_excel(cfg, grupo)
+        banco_e, data_e, caminho_e, guia_e = _deposito_do_excel(cfg, grupo)
     except Exception as e:  # noqa: BLE001 - banco e data são complemento: sem eles o aviso sai assim mesmo
         log.warning("aviso: extrato Excel não lido (%s: %s)", type(e).__name__, e)
-        banco_e, data_e = None, None
+        banco_e, data_e, caminho_e, guia_e = None, None, None, None
     if banco_e and data_e:
-        return {"banco": banco_e, "data_deposito": data_e}
+        link_e = link_web.link_excel(caminho_e, guia_e) if (caminho_e and guia_e) else None
+        return {"banco": banco_e, "data_deposito": data_e, "link_banco": link_e}
     banco_b, data_b = _balao_do_grupo(cfg, grupo)
     banco_a, data_a = _andamento_do_grupo(cfg, grupo)
-    return {"banco": banco_b or banco_a, "data_deposito": data_b or data_a}
+    return {"banco": banco_b or banco_a, "data_deposito": data_b or data_a, "link_banco": None}
 
 
 # ------------------------------------------------------------------ dias
@@ -467,6 +468,14 @@ def _data_celula(d: str | None) -> str:
         return d
 
 
+def _banco(item: dict) -> str:
+    """O nome do banco; com o depósito achado no extrato, link para a planilha (a aba do dia)."""
+    nome = escape(item.get("banco") or "")
+    if not (nome and item.get("link_banco")):
+        return nome
+    return f'<a href="{escape(item["link_banco"])}" title="Abrir a planilha do extrato onde está o depósito">{nome}</a>'
+
+
 def _icone(link: str | None) -> str:
     if not link:
         return ""
@@ -494,7 +503,7 @@ def montar(lista: list[dict], de: date, ate: date, aviso: str | None = None) -> 
         f"<tr><td {celula}>{escape(i['nome'])}</td>"
         f"<td {celula}>{escape(_data_celula(i.get('data_deposito')))}</td>"
         f"<td {direita}>{_valor_deposito(i.get('valor_deposito'))}</td>"
-        f"<td {celula}>{escape(i.get('banco') or '')}</td>"
+        f"<td {celula}>{_banco(i)}</td>"
         f"<td {direita}>{_reais(i['valor'])}</td><td {centro}>{_icone(i.get('link'))}</td>"
         f"<td {celula}>{escape('; '.join(i.get('avisos') or []))}</td></tr>"
         for i in lista

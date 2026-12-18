@@ -316,7 +316,7 @@ def test_erro_do_banco_no_deposito_nao_derruba_o_aviso(monkeypatch):
 
     monkeypatch.setattr(aviso.egarra, "consultar", consultar)
     dep = aviso._deposito_do_grupo(_cfg(), {"id_caso": 55, "id_tarefa": 7})
-    assert dep == {"banco": None, "data_deposito": None}
+    assert dep == {"banco": None, "data_deposito": None, "link_banco": None}
 
 
 # ---------------------------------------------------------------- _valor_da_celula
@@ -356,8 +356,9 @@ def test_extrato_excel_com_valor_numerico(tmp_path, monkeypatch):
         "criado_em": "2026-11-15 10:00:00",
     }
     cfg = _cfg(pasta_bancos=str(tmp_path))
-    banco, data = aviso._deposito_do_excel(cfg, grupo)
+    banco, data, caminho, guia = aviso._deposito_do_excel(cfg, grupo)
     assert banco == "Banrisul" and data == "2026-11-11"
+    assert caminho and caminho.endswith(".xlsx") and guia == "11"
 
 
 def test_pasta_fora_do_ar_nao_derruba_o_aviso(monkeypatch):
@@ -367,4 +368,4 @@ def test_pasta_fora_do_ar_nao_derruba_o_aviso(monkeypatch):
 
     monkeypatch.setattr(aviso, "_deposito_do_excel", excel_offline)
     dep = aviso._deposito_do_grupo(_cfg(pasta_bancos="/qualquer"), {"id_caso": 55, "id_tarefa": 7})
-    assert dep == {"banco": None, "data_deposito": None}
+    assert dep == {"banco": None, "data_deposito": None, "link_banco": None}
