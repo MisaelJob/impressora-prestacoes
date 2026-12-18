@@ -59,6 +59,12 @@ _SA = re.compile(r"\bS\s*[/.]\s*A\b")
 _TOKEN_SEPARADOR = re.compile(r"[^A-Z0-9]+")
 
 # ------------------------------------------------------------------ dados do depósito (cascade: Excel > balão > andamento)
+_MESES_PASTA = (
+    "JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO",
+    "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO",
+)
+_PASTA_PRESTACOES = Path("ADMINISTRATIVO FINANCEIRO") / "Prestações de contas"
+
 _BANCOS_FRAG = (
     ("risul", "Banrisul"), ("banri", "Banrisul"), ("bnari", "Banrisul"),
     ("banco do brasil", "Banco do Brasil"), (" bb ", "Banco do Brasil"), (" bb-", "Banco do Brasil"),
@@ -296,6 +302,61 @@ def _deposito_do_excel(cfg: config.Config, grupo: dict) -> tuple[str | None, str
     return matches[0] if len(matches) == 1 else (None, None, None, None)
 
 
+def _link_por_data(cfg: config.Config, banco: str, data_iso: str) -> str | None:
+    """Link para o extrato do mês sem varrer linhas; fallback quando a varredura não achou match.
+    Encontra o xlsx real no BANCOS pelo banco e mês."""
+    pasta_b = pasta_bancos(cfg)
+    if not pasta_b:
+        return None
+    raiz = Path(pasta_b)
+    try:
+        dep = date.fromisoformat(data_iso[:10])
+    except ValueError:
+        return None
+    for banco_dir in raiz.iterdir():
+        if not banco_dir.is_dir():
+            continue
+        if _BANCO_DO_EXTRATO.get(banco_dir.name.upper()) != banco:
+            continue
+        ano_dir = banco_dir / str(dep.year)
+        if not ano_dir.is_dir():
+            continue
+        for xlsx in sorted(ano_dir.glob("*.xlsx")):
+            if xlsx.name.startswith("~"):
+                continue
+            data_arq = _mes_do_arquivo(xlsx.name, dep.year)
+            if data_arq and data_arq.month == dep.month:
+                return link_web.link_excel(str(xlsx), str(dep.day))
+    return None
+
+
+def _link_prestacao_onedrive(nome: str, data_ref) -> str | None:
+    """Link SharePoint da prestação pelo nome do cliente; procura o arquivo real na pasta do mês."""
+    if not nome:
+        return None
+    try:
+        dep = date.fromisoformat(str(data_ref or "")[:10])
+    except ValueError:
+        dep = date.today()
+    mes_nome = _MESES_PASTA[dep.month - 1]
+    alvo = documento.normalizar(nome)
+    for ponto, _ in link_web.montagens():
+        base = Path(ponto) / _PASTA_PRESTACOES
+        if not base.is_dir():
+            continue
+        pasta_mes = base / f"PRESTAÇÕES {dep.year}" / mes_nome
+        if not pasta_mes.is_dir():
+            continue
+        for arq in sorted(pasta_mes.iterdir()):
+            if not arq.is_file() or arq.name.startswith("~"):
+                continue
+            if alvo in documento.normalizar(arq.stem):
+                url = link_web.link_web(str(arq))
+                if url:
+                    return url
+    return None
+
+
 def _deposito_do_grupo(cfg: config.Config, grupo: dict) -> dict:
     """Banco e data do depósito desta prestação pelo cascade: Excel > balão > andamento."""
     try:
@@ -308,7 +369,10 @@ def _deposito_do_grupo(cfg: config.Config, grupo: dict) -> dict:
         return {"banco": banco_e, "data_deposito": data_e, "link_banco": link_e}
     banco_b, data_b = _balao_do_grupo(cfg, grupo)
     banco_a, data_a = _andamento_do_grupo(cfg, grupo)
-    return {"banco": banco_b or banco_a, "data_deposito": data_b or data_a, "link_banco": None}
+    banco = banco_b or banco_a
+    data = data_b or data_a
+    link = _link_por_data(cfg, banco, data) if (banco and data) else None
+    return {"banco": banco, "data_deposito": data, "link_banco": link}
 
 
 # ------------------------------------------------------------------ dias
@@ -472,6 +536,11 @@ def itens(cfg: config.Config, con, lancamentos: list[dict], de: date, ate: date)
         else:
             item["valor_deposito"] = grupo.get("valor_processo")
             item["link"] = _link_no_egarra(cfg, con, grupo)
+            if not item["link"]:
+                item["link"] = _link_prestacao_onedrive(
+                    grupo.get("contratante") or item["nome"],
+                    grupo.get("criado_em"),
+                )
             repasse = _repasse_da_prestacao(grupo)
             if repasse is not None and not documento.mesmo_valor(repasse, valor):
                 item["avisos"].append(f"repasse na prestação: {_reais(repasse)}")
